@@ -388,6 +388,55 @@ JSValue native_httpFetch(JSContext *ctx, JSValue *this_val, int argc, JSValue *a
     return obj;
 }
 
+JSValue native_tcpSend(JSContext *ctx, JSValue *this_val, int argc, JSValue *argv) {
+    // 1. Prüfen, ob die richtigen Argumente übergeben wurden
+    if (argc < 3 || !JS_IsString(ctx, argv[0]) || !JS_IsNumber(ctx, argv[1]) || !JS_IsString(ctx, argv[2])) {
+        return JS_ThrowTypeError(ctx, "tcpSend(ip:string, port:int, data:string)");
+    }
+
+    if (!wifiConnected) {
+        return JS_ThrowInternalError(ctx, "WIFI Not Connected");
+    }
+
+    // 2. Argumente aus JS in C++ Variablen umwandeln
+    JSCStringBuf ip_buf, data_buf;
+    const char *ip = JS_ToCString(ctx, argv[0], &ip_buf);
+    
+    int port = 0;
+    JS_ToInt32(ctx, &port, argv[1]);
+    
+    const char *data = JS_ToCString(ctx, argv[2], &data_buf);
+
+    // 3. TCP Verbindung aufbauen
+    WiFiClient client;
+    if (!client.connect(ip, port)) {
+        return JS_ThrowInternalError(ctx, "TCP Connection failed");
+    }
+
+    // 4. Daten senden
+    client.print(data);
+
+    // 5. Auf Antwort warten (mit 5 Sekunden Timeout)
+    unsigned long timeout = millis();
+    while (client.available() == 0) {
+        if (millis() - timeout > 5000) {
+            client.stop();
+            return JS_ThrowInternalError(ctx, "TCP Timeout");
+        }
+        delay(10); // Verhindert, dass der Watchdog zuschlägt
+    }
+
+    // 6. Antwort lesen
+    String response = "";
+    while (client.available()) {
+        response += (char)client.read();
+    }
+
+    // 7. Aufräumen und Antwort an JS zurückgeben
+    client.stop();
+    return JS_NewString(ctx, response.c_str());
+}
+
 JSValue native_wifiMACAddress(JSContext *ctx, JSValue *this_val, int argc, JSValue *argv) {
     String macAddress = WiFi.macAddress();
     return JS_NewString(ctx, macAddress.c_str());
@@ -400,4 +449,5 @@ JSValue native_ipAddress(JSContext *ctx, JSValue *this_val, int argc, JSValue *a
     }
     return JS_NULL;
 }
+
 #endif
